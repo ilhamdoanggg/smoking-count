@@ -1,0 +1,25 @@
+namespace smoking_count
+
+pub fn greet() -> str {
+    "smoking_count: core offline untuk pelacak batang & bungkus rokok\n"
+}
+
+/// Demo singkat di folder sementara (`blood run`) yang memperlihatkan pencatatan,
+/// perhitungan bungkus, pengingat batas, dan ringkasan minggu tanpa backend.
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("smoking_count_demo_")?
+        defer td.close()?
+        let dir = td.path()
+        let today = "2026-12-31"
+
+        let _ = op_add_sticks(dir, today, 4, 1798704000)
+        let last = op_add_sticks(dir, today, 7, 1798704000)
+        std.sys.Stdio.write_out("== Tambah 4 batang lalu 7 batang ==\n")?
+        std.sys.Stdio.write_out(last)?
+        std.sys.Stdio.write_out("\n\n== Ringkasan minggu (Senin-Minggu) ==\n")?
+        let wk = op_get_week(dir, today, today)
+        std.sys.Stdio.write_out(wk)?
+        std.sys.Stdio.write_out("\n")?
+    }
+}

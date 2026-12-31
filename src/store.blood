@@ -1,0 +1,28 @@
+namespace smoking_count
+
+pub const DATA_FILE_NAME: str = "smoking_count.json"
+
+pub fn data_file_path(dir: str) -> str {
+    std.path.join(dir, DATA_FILE_NAME)
+}
+
+/// Membaca penyimpanan dari `<dir>/smoking_count.json`. Bila file belum ada, mengembalikan `Store` awal.
+/// Bila file rusak atau tidak dapat dibaca, gagal dengan error (tidak menimpa file pengguna secara diam-diam).
+pub fn load_store(dir: str) -> Store needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let p = data_file_path(dir)
+    if !(std.sys.Fs.exists(p)?) {
+        return Store {}
+    }
+    let txt = std.sys.Fs.read_text(p)?
+    let s = std.json.decode<Store>(txt)?
+    normalize_store(mut s)
+    s
+}
+
+/// Menyimpan `Store` ke `<dir>/smoking_count.json` secara atomik (tulis file sementara lalu rename).
+pub fn save_store(dir: str, move s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
+    normalize_store(mut s)
+    std.sys.Fs.make_dir_all(dir)?
+    let js = std.json.encode(s)
+    std.sys.Fs.write_atomic(data_file_path(dir), js)?
+}

@@ -1,0 +1,427 @@
+namespace smoking_count
+
+fn emit_str(js: str, mut out: [u8]) -> u64 {
+    let n = js.len()
+    if out.len() >= n && n > 0 {
+        let i: u64 = 0
+        while i < n {
+            out[i] = js.byte(i)
+            i += 1
+        }
+    }
+    n
+}
+
+fn err_json(code: str, msg: str) -> str {
+    std.json.encode(ErrorBody { error: msg.clone(), error_code: code.clone() })
+}
+
+fn err_msg(lang: str, code: str) -> str {
+    let base = lang_base(normalize_lang_tag(lang))
+    if base == "id" {
+        if code == "invalid_dir_utf8" { return "folder data (dir) bukan UTF-8 valid" }
+        if code == "invalid_date_utf8" { return "tanggal bukan UTF-8 valid" }
+        if code == "invalid_settings_utf8" { return "pengaturan (settings_json) bukan UTF-8 valid" }
+        if code == "invalid_profile_utf8" { return "profil (profile_json) bukan UTF-8 valid" }
+        if code == "empty_dir" { return "folder data (dir) tidak boleh kosong" }
+        if code == "invalid_date" { return "tanggal harus format YYYY-MM-DD yang valid" }
+        if code == "store_read_failed" { return "gagal membaca data tersimpan (file rusak atau izin ditolak)" }
+        if code == "store_write_failed" { return "gagal menyimpan data ke file lokal" }
+        if code == "invalid_settings_json" { return "format JSON pengaturan tidak valid" }
+        if code == "invalid_profile_json" { return "format JSON profil tidak valid" }
+        if code == "invalid_anchor_today_utf8" { return "anchor_date/today bukan UTF-8 valid" }
+        if code == "invalid_anchor_today" { return "anchor_date dan today harus format YYYY-MM-DD yang valid" }
+        if code == "week_out_of_range" { return "tanggal minggu di luar rentang kalender yang didukung" }
+        if code == "invalid_year_month" { return "tahun/bulan tidak valid (month harus 1..12)" }
+        if code == "month_out_of_range" { return "tanggal bulan di luar rentang kalender yang didukung" }
+        if code == "invalid_range" { return "rentang tanggal tidak valid (butuh YYYY-MM-DD dan from_date <= to_date)" }
+        return "terjadi kesalahan"
+    }
+    if base == "es" {
+        if code == "invalid_dir_utf8" { return "la carpeta de datos (dir) no es UTF-8 válido" }
+        if code == "invalid_date_utf8" { return "la fecha no es UTF-8 válido" }
+        if code == "invalid_settings_utf8" { return "la configuración (settings_json) no es UTF-8 válido" }
+        if code == "invalid_profile_utf8" { return "el perfil (profile_json) no es UTF-8 válido" }
+        if code == "empty_dir" { return "la carpeta de datos (dir) no puede estar vacía" }
+        if code == "invalid_date" { return "la fecha debe tener el formato válido YYYY-MM-DD" }
+        if code == "store_read_failed" { return "no se pudieron leer los datos guardados (archivo dañado o permiso denegado)" }
+        if code == "store_write_failed" { return "no se pudieron guardar los datos en el archivo local" }
+        if code == "invalid_settings_json" { return "el formato JSON de la configuración no es válido" }
+        if code == "invalid_profile_json" { return "el formato JSON del perfil no es válido" }
+        return "se produjo un error"
+    }
+    if base == "fr" {
+        if code == "invalid_dir_utf8" { return "le dossier de données (dir) n'est pas un UTF-8 valide" }
+        if code == "invalid_date_utf8" { return "la date n'est pas un UTF-8 valide" }
+        if code == "invalid_settings_utf8" { return "les paramètres (settings_json) ne sont pas un UTF-8 valide" }
+        if code == "invalid_profile_utf8" { return "le profil (profile_json) n'est pas un UTF-8 valide" }
+        if code == "empty_dir" { return "le dossier de données (dir) ne peut pas être vide" }
+        if code == "invalid_date" { return "la date doit être au format valide YYYY-MM-DD" }
+        if code == "store_read_failed" { return "impossible de lire les données enregistrées (fichier corrompu ou permission refusée)" }
+        if code == "store_write_failed" { return "impossible d'enregistrer les données dans le fichier local" }
+        if code == "invalid_settings_json" { return "le format JSON des paramètres n'est pas valide" }
+        if code == "invalid_profile_json" { return "le format JSON du profil n'est pas valide" }
+        if code == "invalid_anchor_today_utf8" { return "anchor_date/today n'est pas un UTF-8 valide" }
+        if code == "invalid_anchor_today" { return "anchor_date et today doivent être au format valide YYYY-MM-DD" }
+        if code == "week_out_of_range" { return "date de semaine hors de la plage calendaire prise en charge" }
+        if code == "invalid_year_month" { return "année/mois invalide (month doit être 1..12)" }
+        if code == "month_out_of_range" { return "date de mois hors de la plage calendaire prise en charge" }
+        if code == "invalid_range" { return "plage de dates invalide (YYYY-MM-DD requis et from_date <= to_date)" }
+        return "une erreur s'est produite"
+    }
+    // English fallback (covers all other languages)
+    if code == "invalid_dir_utf8" { return "data folder (dir) is not valid UTF-8" }
+    if code == "invalid_date_utf8" { return "date is not valid UTF-8" }
+    if code == "invalid_settings_utf8" { return "settings (settings_json) is not valid UTF-8" }
+    if code == "invalid_profile_utf8" { return "profile (profile_json) is not valid UTF-8" }
+    if code == "empty_dir" { return "data folder (dir) must not be empty" }
+    if code == "invalid_date" { return "date must be a valid YYYY-MM-DD format" }
+    if code == "store_read_failed" { return "failed to read saved data (corrupt file or permission denied)" }
+    if code == "store_write_failed" { return "failed to save data to local file" }
+    if code == "invalid_settings_json" { return "settings JSON format is invalid" }
+    if code == "invalid_profile_json" { return "profile JSON format is invalid" }
+    if code == "invalid_anchor_today_utf8" { return "anchor_date/today is not valid UTF-8" }
+    if code == "invalid_anchor_today" { return "anchor_date and today must be valid YYYY-MM-DD format" }
+    if code == "week_out_of_range" { return "week date is outside supported calendar range" }
+    if code == "invalid_year_month" { return "invalid year/month (month must be 1..12)" }
+    if code == "month_out_of_range" { return "month date is outside supported calendar range" }
+    if code == "invalid_range" { return "invalid date range (YYYY-MM-DD required and from_date <= to_date)" }
+    "an error occurred"
+}
+
+fn err_localized(dir_b: [u8], code: str, fallback_lang: str) -> str needs { std.sys.Fs } {
+    let lang = try {
+        let .Some(d) = decode_str_bytes(dir_b) else { return err_json(code, err_msg(fallback_lang, code)) }
+        if d.is_empty() { return err_json(code, err_msg(fallback_lang, code)) }
+        let s = load_store(d)?
+        normalized_profile(s.profile).language
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => fallback_lang.clone()
+    }
+    err_json(code, err_msg(lang, code))
+}
+
+fn err_id(code: str) -> str { err_json(code, err_msg("id", code)) }
+
+fn err_dir(dir_b: [u8], code: str) -> str needs { std.sys.Fs } { err_localized(dir_b, code, "id") }
+
+fn decode_str_bytes(b: [u8]) -> Option<str> {
+    try {
+        .Some(std.text.from_utf8_slice(b)?)
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+fn op_get_day(dir_b: [u8], date_b: [u8], now_unix_sec: i64, offset_min: i64) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    let .Some(dt) = decode_str_bytes(date_b) else { return err_dir(dir_b, "invalid_date_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    if !valid_date(dt) { return err_dir(dir_b, "invalid_date") }
+    let today = date_from_unix(now_unix_sec, offset_min)
+    let s = try {
+        load_store(d)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    std.json.encode(make_day_summary(s, dt, today))
+}
+
+fn op_get_today(dir_b: [u8], now_unix_sec: i64, offset_min: i64) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    let today = date_from_unix(now_unix_sec, offset_min)
+    let s = try {
+        load_store(d)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    std.json.encode(make_day_summary(s, today, today))
+}
+
+fn mutate_day(dir: str, date: str, delta: Option<i64>, exact_sticks: Option<u64>, now_unix_sec: i64) -> str needs { std.sys.Fs } {
+    if !valid_date(date) { return err_json("invalid_date", err_msg("id", "invalid_date")) }
+    let today = date_from_unix(now_unix_sec, 0)
+    let s = try {
+        load_store(dir)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    let lang = normalized_profile(s.profile).language
+    let (cur, _, _) = lookup_day(s, date)
+    let next_sticks: u64 = if exact_sticks is .Some(ex) { cap_sticks(ex) } else if delta is .Some(dl) { apply_delta(cur, dl) } else { cur }
+    put_day(mut s, date, next_sticks, now_unix_sec)
+    let summary = make_day_summary(s, date, today)
+    try {
+        save_store(dir, s)?
+    } catch {
+        std.sys.IoError { .. } => return err_json("store_write_failed", err_msg(lang, "store_write_failed"))
+    }
+    std.json.encode(summary)
+}
+
+fn op_add_sticks(dir_b: [u8], date_b: [u8], delta: i64, now_unix_sec: i64) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    let .Some(dt) = decode_str_bytes(date_b) else { return err_dir(dir_b, "invalid_date_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    mutate_day(d, dt, .Some(delta), .None, now_unix_sec)
+}
+
+fn op_set_sticks(dir_b: [u8], date_b: [u8], sticks: u64, now_unix_sec: i64) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    let .Some(dt) = decode_str_bytes(date_b) else { return err_dir(dir_b, "invalid_date_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    mutate_day(d, dt, .None, .Some(sticks), now_unix_sec)
+}
+
+fn op_get_week(dir_b: [u8], anchor_b: [u8], today_b: [u8]) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    let .Some(anchor) = decode_str_bytes(anchor_b) else { return err_dir(dir_b, "invalid_anchor_today_utf8") }
+    let .Some(today) = decode_str_bytes(today_b) else { return err_dir(dir_b, "invalid_anchor_today_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    if !valid_date(anchor) || !valid_date(today) { return err_dir(dir_b, "invalid_anchor_today") }
+    let s = try {
+        load_store(d)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    let lang = normalized_profile(s.profile).language
+    let p = try {
+        make_week_summary(s, anchor, today)?
+    } catch {
+        std.Malformed { .. } => return err_json("week_out_of_range", err_msg(lang, "week_out_of_range"))
+    }
+    std.json.encode(p)
+}
+
+fn op_get_month(dir_b: [u8], year: u64, month: u64, today_b: [u8]) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    let .Some(today) = decode_str_bytes(today_b) else { return err_dir(dir_b, "invalid_date_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    if !valid_date(today) { return err_dir(dir_b, "invalid_date") }
+    if month_start_and_len(year, month) is .None { return err_dir(dir_b, "invalid_year_month") }
+    let s = try {
+        load_store(d)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    let lang = normalized_profile(s.profile).language
+    let p = try {
+        make_month_summary(s, year, month, today)?
+    } catch {
+        std.Malformed { .. } => return err_json("month_out_of_range", err_msg(lang, "month_out_of_range"))
+    }
+    std.json.encode(p)
+}
+
+fn op_get_history(dir_b: [u8], from_b: [u8], to_b: [u8], today_b: [u8]) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    let .Some(from_d) = decode_str_bytes(from_b) else { return err_dir(dir_b, "invalid_date_utf8") }
+    let .Some(to_d) = decode_str_bytes(to_b) else { return err_dir(dir_b, "invalid_date_utf8") }
+    let .Some(today) = decode_str_bytes(today_b) else { return err_dir(dir_b, "invalid_date_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    if !valid_date(from_d) || !valid_date(to_d) || !valid_date(today) || from_d > to_d {
+        return err_dir(dir_b, "invalid_range")
+    }
+    let s = try {
+        load_store(d)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    let lang = normalized_profile(s.profile).language
+    let list = try {
+        make_history(s, from_d, to_d, today, 3660)?
+    } catch {
+        std.Malformed { .. } => return err_json("invalid_range", err_msg(lang, "invalid_range"))
+    }
+    std.json.encode(list)
+}
+
+fn op_get_settings(dir_b: [u8]) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    let s = try {
+        load_store(d)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    std.json.encode(normalized_settings(s.settings))
+}
+
+fn op_update_settings(dir_b: [u8], json_b: [u8]) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    let .Some(js) = decode_str_bytes(json_b) else { return err_dir(dir_b, "invalid_settings_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    let incoming = try {
+        std.json.decode<Settings>(js)?
+    } catch {
+        std.json.Bad { .. } => return err_dir(dir_b, "invalid_settings_json")
+    }
+    let verr = settings_error(incoming)
+    if !verr.is_empty() { return err_json("invalid_settings", verr) }
+    let cfg = normalized_settings(incoming)
+    let s = try {
+        load_store(d)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    let lang = normalized_profile(s.profile).language
+    let records_copy = s.records.clone()
+    let profile_copy = s.profile.clone()
+    let next = Store {
+        version: s.version,
+        settings: cfg.clone(),
+        records: records_copy,
+        profile: profile_copy
+    }
+    try {
+        save_store(d, next)?
+    } catch {
+        std.sys.IoError { .. } => return err_json("store_write_failed", err_msg(lang, "store_write_failed"))
+    }
+    std.json.encode(cfg)
+}
+
+fn op_get_profile(dir_b: [u8]) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    let s = try {
+        load_store(d)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    std.json.encode(normalized_profile(s.profile))
+}
+
+fn op_update_profile(dir_b: [u8], json_b: [u8]) -> str needs { std.sys.Fs } {
+    let .Some(d) = decode_str_bytes(dir_b) else { return err_id("invalid_dir_utf8") }
+    let .Some(js) = decode_str_bytes(json_b) else { return err_dir(dir_b, "invalid_profile_utf8") }
+    if d.is_empty() { return err_id("empty_dir") }
+    let incoming = try {
+        std.json.decode<UserProfile>(js)?
+    } catch {
+        std.json.Bad { .. } => return err_dir(dir_b, "invalid_profile_json")
+    }
+    let verr = profile_error(incoming)
+    if !verr.is_empty() { return err_json("invalid_profile", verr) }
+    let profile = normalized_profile(incoming)
+    let s = try {
+        load_store(d)?
+    } catch {
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } => return err_id("store_read_failed")
+    }
+    let records_copy = s.records.clone()
+    let next = Store {
+        version: s.version,
+        settings: s.settings.clone(),
+        records: records_copy,
+        profile: profile.clone()
+    }
+    try {
+        save_store(d, next)?
+    } catch {
+        std.sys.IoError { .. } => return err_json("store_write_failed", err_msg(profile.language, "store_write_failed"))
+    }
+    std.json.encode(profile)
+}
+
+/// Ringkasan hari ini (`now_unix_sec` UTC + `utc_offset_minutes` zona lokal perangkat).
+@export("smoking_get_today")
+pub fn smoking_get_today(dir: [u8], now_unix_sec: i64, utc_offset_minutes: i32, mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_get_today(dir, now_unix_sec, utc_offset_minutes.to_i64()), mut out)
+    }
+}
+
+/// Ringkasan tanggal tertentu (`YYYY-MM-DD`). `now_unix_sec` + `utc_offset_minutes` menentukan tanggal hari ini untuk streak.
+@export("smoking_get_day")
+pub fn smoking_get_day(dir: [u8], date: [u8], now_unix_sec: i64, utc_offset_minutes: i32, mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_get_day(dir, date, now_unix_sec, utc_offset_minutes.to_i64()), mut out)
+    }
+}
+
+/// Menambah `delta` batang pada `date` (`+1` batang, `-1` undo/kurangi, `+pack_size` untuk +1 bungkus) dan menyimpan ke file.
+/// Mengembalikan `DaySummary` terbaru (atau `{"error": ...}` bila gagal).
+///
+/// PENTING: fungsi ini bermutasi (menulis file). Panggil SATU KALI dengan buffer cukup besar
+/// (mis. 65536 byte; respons DaySummary selalu < 2048 byte). Jangan memanggil dua kali dengan pola
+/// dua-pass (NULL lalu buffer) karena pemanggilan kedua akan menambah batang untuk kedua kalinya.
+@export("smoking_add_sticks")
+pub fn smoking_add_sticks(dir: [u8], date: [u8], delta: i64, now_unix_sec: i64, mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_add_sticks(dir, date, delta, now_unix_sec), mut out)
+    }
+}
+
+/// Menetapkan jumlah batang `sticks` pada `date` secara absolut (koreksi manual) dan menyimpan ke file.
+///
+/// PENTING: fungsi ini bermutasi. Panggil SATU KALI dengan buffer cukup besar (mis. 65536 byte;
+/// respons DaySummary selalu < 2048 byte). Hindari pola dua-pass (NULL lalu ulang).
+@export("smoking_set_sticks")
+pub fn smoking_set_sticks(dir: [u8], date: [u8], sticks: u64, now_unix_sec: i64, mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_set_sticks(dir, date, sticks, now_unix_sec), mut out)
+    }
+}
+
+/// Ringkasan minggu Senin-Minggu yang memuat `anchor_date`. Untuk minggu lalu, kirim `anchor_date` = tanggal minggu lalu (mis. today - 7).
+@export("smoking_get_week")
+pub fn smoking_get_week(dir: [u8], anchor_date: [u8], today: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_get_week(dir, anchor_date, today), mut out)
+    }
+}
+
+/// Ringkasan bulan kalender (`year` penuh mis. 2026, `month` 1..12).
+@export("smoking_get_month")
+pub fn smoking_get_month(dir: [u8], year: u64, month: u64, today: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_get_month(dir, year, month, today), mut out)
+    }
+}
+
+/// Daftar `DaySummary` JSON array untuk rentang `from_date..to_date` inklusif (maksimal 3660 hari, urut naik).
+@export("smoking_get_history")
+pub fn smoking_get_history(dir: [u8], from_date: [u8], to_date: [u8], today: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_get_history(dir, from_date, to_date, today), mut out)
+    }
+}
+
+@export("smoking_get_settings")
+pub fn smoking_get_settings(dir: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_get_settings(dir), mut out)
+    }
+}
+
+/// Menyimpan `Settings` lengkap dari JSON (ambil dulu lewat `smoking_get_settings`, ubah field, kirim seluruh objek kembali).
+///
+/// PENTING: fungsi ini bermutasi (menulis file). Panggil SATU KALI dengan buffer cukup besar
+/// (mis. 65536 byte; respons Settings selalu < 2048 byte). Hindari pola dua-pass (NULL lalu ulang).
+@export("smoking_update_settings")
+pub fn smoking_update_settings(dir: [u8], settings_json: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_update_settings(dir, settings_json), mut out)
+    }
+}
+
+/// Membaca profil onboarding/preferensi tujuan pengguna (disimpan lokal).
+@export("smoking_get_profile")
+pub fn smoking_get_profile(dir: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_get_profile(dir), mut out)
+    }
+}
+
+/// Menyimpan profil onboarding/preferensi tujuan pengguna (JSON `UserProfile` lengkap).
+///
+/// PENTING: fungsi ini bermutasi (menulis file). Panggil SATU KALI dengan buffer cukup besar
+/// (mis. 65536 byte; respons UserProfile selalu < 2048 byte). Hindari pola dua-pass.
+@export("smoking_update_profile")
+pub fn smoking_update_profile(dir: [u8], profile_json: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        emit_str(op_update_profile(dir, profile_json), mut out)
+    }
+}

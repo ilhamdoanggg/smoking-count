@@ -1,0 +1,4 @@
+Di pasaran umum, jam tangan pintar arus utama belum punya fitur bawaan resmi untuk melabeli aktivitas merokok. Pendekatan yang dipakai di riset dan perangkat khusus (seperti prototipe/program berhenti merokok) umumnya bekerja dengan cara berikut:
+• Sensor gerak (accelerometer & gyroscope): Mengenali pola angkat tangan ke arah mulut, jeda, lalu turun berulang. Model machine learning dilatih agar bisa membedakannya dari makan, minum, atau menggaruk wajah, meski false positive tetap sering terjadi.
+• Biomarker pendukung: Menggabungkan data gerak dengan lonjakan heart rate, variabilitas denyut jantung, atau perubahan laju napas saat sesi merokok berlangsung.
+• Konteks aplikasi & self-report: Jam lokasi, kebiasaan harian, dan konfirmasi manual pengguna dipakai untuk menyaring deteksi agar notifikasi just-in-time lebih relevan.

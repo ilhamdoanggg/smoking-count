@@ -1,0 +1,117 @@
+namespace smoking_count
+
+/// Preferensi pengguna yang disimpan lokal bersama data harian.
+///
+/// - `pack_size`: isi bungkus dalam batang (umumnya 12, 16, atau 20).
+/// - `daily_limit_sticks`: batas batang per hari untuk pengingat. `0` berarti target berhenti total (0 batang/hari).
+/// - `warn_percent`: ambang persentase batas (1..100) untuk status `warning`.
+/// - `reminder_enabled`: apakah jadwal pengingat harian lokal diaktifkan.
+/// - `reminder_times`: daftar jam pengingat format `HH:MM` (24 jam), unik dan terurut setelah disimpan.
+/// - `price_per_pack`: perkiraan harga satu bungkus dalam satuan mata uang bulat (mis. rupiah); `0` menonaktifkan hitung biaya.
+@derive(std.Json)
+pub struct Settings {
+    pub pack_size: u64 = 20
+    pub daily_limit_sticks: u64 = 10
+    pub warn_percent: u64 = 80
+    pub reminder_enabled: bool = false
+    pub reminder_times: Vec<str> = ["09:00", "20:00"]
+    pub price_per_pack: u64 = 0
+}
+
+/// Catatan jumlah batang untuk satu tanggal (`YYYY-MM-DD`).
+@derive(std.Json)
+pub struct DayRecord {
+    pub date: str
+    pub sticks: u64
+    pub updated_unix_sec: i64
+}
+
+/// Profil onboarding & preferensi tujuan pengguna (disimpan lokal, untuk personalisasi dan analisis offline).
+///
+/// - `onboarding_completed`: sudah menyelesaikan pengenalan aplikasi.
+/// - `goal`: `"quit"` (ingin berhenti), `"reduce"` (ingin mengurangi), atau `"monitor"` (hanya memantau/analisis).
+/// - `daily_cigarettes_estimate`: perkiraan jumlah batang per hari (0..200, 0 = tidak diisi).
+/// - `smoking_trigger`: pemicu utama (`"pagi"`, `"setelah_makan"`, `"saat_stres"`, `"sosial"`, `"malam"`, `"lainnya"`, atau "" bila tidak diisi).
+/// - `wants_reminder_support`: ingin bantuan pengingat/dukungan target berhenti.
+/// - `motivation`: alasan singkat pengguna (maks 280 karakter, opsional).
+/// - `language`: kode bahasa UI/pesan (`"id"`, `"en"`, `"es"`, `"fr"`, `"de"`, `"pt"`, `"ru"`, `"ar"`, `"hi"`, `"zh"`, `"ja"`, `"ko"`, `"tr"`, `"vi"`, `"th"`, `"it"`, `"nl"`, `"pl"`, `"sv"`, `"ms"`). Default `"id"`.
+@derive(std.Json)
+pub struct UserProfile {
+    pub onboarding_completed: bool = false
+    pub completed_unix_sec: i64 = 0
+    pub goal: str = "monitor"
+    pub daily_cigarettes_estimate: u64 = 0
+    pub smoking_trigger: str = ""
+    pub wants_reminder_support: bool = false
+    pub motivation: str = ""
+    pub language: str = "id"
+}
+
+/// Isi file `smoking_count.json` yang ditulis secara atomik oleh Blood.
+@derive(std.Json)
+pub struct Store {
+    pub version: u64 = 1
+    pub settings: Settings = Settings {}
+    pub records: Vec<DayRecord> = []
+    pub profile: UserProfile = UserProfile {}
+}
+
+/// Ringkasan satu hari yang dikembalikan ke UI native sebagai JSON.
+///
+/// Nilai `status`:
+/// - `clean`: 0 batang pada tanggal itu (hari bebas rokok).
+/// - `ok`: masih jauh di bawah batas harian.
+/// - `warning`: sudah mencapai `warn_percent`% dari batas harian, tetapi belum melewati batas.
+/// - `exceeded`: sudah mencapai atau melewati batas harian (atau >0 batang saat batas 0).
+///
+/// `packs_x100` adalah jumlah bungkus dalam skala 100 (contoh: 15 batang dari isi 20 -> `75` alias 0,75 bungkus).
+@derive(std.Json)
+pub struct DaySummary {
+    pub date: str
+    pub sticks: u64
+    pub pack_size: u64
+    pub full_packs: u64
+    pub packs_x100: u64
+    pub remaining_in_pack: u64
+    pub status: str
+    pub limit_sticks: u64
+    pub percent_of_limit: u64
+    pub remaining_to_limit: i64
+    pub clean_streak: u64
+    pub spent: u64
+    pub message: str
+    pub recorded: bool
+    pub updated_unix_sec: i64
+}
+
+/// Ringkasan periode (minggu Senin-Minggu atau satu bulan kalender).
+///
+/// `days` selalu berisi seluruh tanggal kalender periode agar grid kalender lengkap,
+/// sedangkan angka agregat (`total_sticks`, `clean_days`, `avg_sticks_x100`, dst.) dihitung
+/// hanya untuk tanggal yang sudah berjalan (`date <= today`) supaya hari esok tidak menggelembungkan statistik.
+@derive(std.Json)
+pub struct PeriodSummary {
+    pub kind: str
+    pub start_date: str
+    pub end_date: str
+    pub days_in_period: u64
+    pub elapsed_days: u64
+    pub total_sticks: u64
+    pub full_packs: u64
+    pub packs_x100: u64
+    pub avg_sticks_x100: u64
+    pub days_smoked: u64
+    pub clean_days: u64
+    pub exceeded_days: u64
+    pub recorded_days: u64
+    pub total_spent: u64
+    pub days: Vec<DaySummary>
+}
+
+/// Bentuk respons saat input atau penyimpanan gagal.
+/// `error_code` stabil untuk dipetakan ke i18n di UI; `error` adalah fallback teks (Indonesia).
+@derive(std.Json)
+pub struct ErrorBody {
+    pub error: str
+    pub error_code: str = ""
+}

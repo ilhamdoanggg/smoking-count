@@ -1,0 +1,75 @@
+namespace smoking_count
+
+/// Validasi ketat `YYYY-MM-DD` (termasuk cek hari dalam bulan dan tahun kabisat).
+pub fn valid_date(s: str) -> bool {
+    try {
+        let _ = std.time.parse_date(s)?
+        true
+    } catch {
+        std.Malformed { .. } => false
+    }
+}
+
+priv fn is_digit(c: u8) -> bool {
+    c >= 48 && c <= 57
+}
+
+/// Validasi jam harian `HH:MM` 24 jam (`00:00` sampai `23:59`).
+pub fn valid_hhmm(s: str) -> bool {
+    if s.len() != 5 { return false }
+    let b0 = s.byte(0)
+    let b1 = s.byte(1)
+    let sep = s.byte(2)
+    let b3 = s.byte(3)
+    let b4 = s.byte(4)
+    if !(is_digit(b0) && is_digit(b1) && is_digit(b3) && is_digit(b4)) { return false }
+    if sep != 58 { return false } // ':'
+    let hour = (b0.to_u64() - 48) * 10 + (b1.to_u64() - 48)
+    let minute = (b3.to_u64() - 48) * 10 + (b4.to_u64() - 48)
+    hour < 24 && minute < 60
+}
+
+/// Mengubah detik epoch UTC menjadi tanggal lokal `YYYY-MM-DD` dengan offset zona waktu perangkat (menit dari UTC).
+pub fn date_from_unix(now_unix_sec: i64, utc_offset_minutes: i64) -> str {
+    let lo: i64 = -2208988800 // 1900-01-01
+    let hi: i64 = 4102444800 // 2100-01-01
+    let clamped = if now_unix_sec < lo { lo } else if now_unix_sec > hi { hi } else { now_unix_sec }
+    let ts = std.time.Timestamp { ns: clamped * 1000000000 }
+    let dt = std.time.at_offset(ts, utc_offset_minutes * 60)
+    std.time.format_civil(dt, "%F")
+}
+
+/// Geser tanggal sebesar `delta_days` hari (positif maju, negatif mundur).
+pub fn shift_days(date_s: str, delta_days: i64) -> str fails { std.Malformed } {
+    let d = std.time.parse_date(date_s)?
+    let n = std.time.days_from_civil(d) + delta_days
+    if n < std.time.CIVIL_MIN_DAY || n > std.time.CIVIL_MAX_DAY {
+        fail std.Malformed { at: 0 }
+    }
+    std.time.format_date(std.time.civil_from_days(n))
+}
+
+/// Awal minggu (Senin) dari tanggal apa pun di dalam minggu tersebut.
+pub fn week_start_monday(date_s: str) -> str fails { std.Malformed } {
+    let d = std.time.parse_date(date_s)?
+    let offset: i64 = match std.time.weekday(d) {
+        .Mon => 0
+        .Tue => 1
+        .Wed => 2
+        .Thu => 3
+        .Fri => 4
+        .Sat => 5
+        .Sun => 6
+    }
+    std.time.format_date(std.time.civil_from_days(std.time.days_from_civil(d) - offset))
+}
+
+/// Mengembalikan `.Some((tanggal_pertama, jumlah_hari))` untuk tahun/bulan valid, `.None` bila tidak valid.
+pub fn month_start_and_len(year: u64, month: u64) -> Option<(str, u64)> {
+    if year < 1 || year > 9999 || month < 1 || month > 12 { return .None }
+    let m = std.time.Month(month.to_u8())
+    let y = year.to_i32()
+    let first = try { std.time.date(y, m, std.time.Day(1))? } catch { std.Malformed { .. } => return .None }
+    let dim = std.time.days_in_month(y, m).to_u64()
+    .Some((std.time.format_date(first), dim))
+}

@@ -1,0 +1,268 @@
+namespace smoking_count
+
+priv fn from_buf(buf: [u8], n: u64) -> str {
+    if n == 0 || n > buf.len() { return "{\"error\":\"buffer tidak cukup\"}" }
+    std.text.from_utf8_slice(buf[0..n]) ?? "{\"error\":\"utf8\"}"
+}
+
+priv fn decode_day(js: str) -> DaySummary {
+    std.json.decode<DaySummary>(js) ?? DaySummary {
+        date: "", sticks: 0, pack_size: 0, full_packs: 0, packs_x100: 0, remaining_in_pack: 0,
+        status: "decode_failed", limit_sticks: 0, percent_of_limit: 0, remaining_to_limit: 0,
+        clean_streak: 0, spent: 0, message: js.clone(), recorded: false, updated_unix_sec: 0
+    }
+}
+
+test "FFI tap batang, undo, koreksi, dan persistensi file JSON di disk" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("sc_ffi_")?
+        defer td.close()?
+        let dir = std.path.join(std.path.join(td.path(), "nested"), "data") // subfolder belum ada -> dibuat otomatis
+        let now: i64 = 1767225600 // 2026-01-01T00:00:00Z -> di WIB (+420) tetap 2026-01-01
+
+        // Tap +3 batang, lalu +20 batang, lalu undo -1.
+        let b1: [u8; 8192] = [0u8; 8192]
+        let n1 = smoking_add_sticks(dir, "2026-01-01", 3, now, mut b1)
+        assert decode_day(from_buf(b1, n1)).sticks == 3
+
+        let b2: [u8; 8192] = [0u8; 8192]
+        let n2 = smoking_add_sticks(dir, "2026-01-01", 20, now, mut b2)
+        let after23 = decode_day(from_buf(b2, n2))
+        assert after23.sticks == 23
+        assert after23.full_packs == 1
+        assert after23.remaining_in_pack == 3
+        assert after23.packs_x100 == 115
+
+        let b3: [u8; 8192] = [0u8; 8192]
+        let n3 = smoking_add_sticks(dir, "2026-01-01", -1, now, mut b3)
+        assert decode_day(from_buf(b3, n3)).sticks == 22
+
+        // File benar-benar ada di disk.
+        let path = std.path.join(dir, "smoking_count.json")
+        assert std.sys.Fs.exists(path)?
+
+        // Set absolut + baca ulang lewat get_day (persistensi lintas pemanggilan).
+        let b4: [u8; 8192] = [0u8; 8192]
+        let n4 = smoking_set_sticks(dir, "2026-01-01", 40, now, mut b4)
+        assert decode_day(from_buf(b4, n4)).sticks == 40
+
+        let b5: [u8; 8192] = [0u8; 8192]
+        let n5 = smoking_get_day(dir, "2026-01-01", now, 420, mut b5)
+        let got = decode_day(from_buf(b5, n5))
+        assert got.sticks == 40
+        assert got.full_packs == 2
+        // Kontrak ukuran untuk pemanggil single-pass: respons DaySummary selalu muat di 2048 byte.
+        assert n1 < 2048 && n2 < 2048 && n3 < 2048 && n4 < 2048 && n5 < 2048
+
+        // get_today memakai offset zona waktu perangkat: 2026-01-01T00:00Z dengan UTC-5 masih 2025-12-31 (0 batang).
+        let b6: [u8; 8192] = [0u8; 8192]
+        let n6 = smoking_get_today(dir, now, -300, mut b6)
+        let today_minus5 = decode_day(from_buf(b6, n6))
+        assert today_minus5.date == "2025-12-31"
+        assert today_minus5.sticks == 0
+    }
+}
+
+test "FFI dua-pass buffer ukuran tepat" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("sc_buf_")?
+        defer td.close()?
+        let dir = td.path()
+
+        let zero: [u8; 0] = []
+        let need = smoking_get_today(dir, 1767225600, 0, mut zero)
+        assert need > 0
+
+        let exact = Vec.filled<u8>(need, 0u8)
+        let wrote = smoking_get_today(dir, 1767225600, 0, mut exact)
+        assert wrote == need
+        let txt = std.text.from_utf8_slice(exact)?
+        let parsed = std.json.decode<DaySummary>(txt)?
+        assert parsed.date == "2026-01-01"
+        assert parsed.sticks == 0
+    }
+}
+
+test "FFI riwayat minggu, bulan, dan rentang hari" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("sc_hist_")?
+        defer td.close()?
+        let dir = td.path()
+        let now: i64 = 1767225600
+        let sb1: [u8; 2048] = [0u8; 2048]
+        let _ = smoking_set_sticks(dir, "2025-12-29", 6, now, mut sb1)
+        let sb2: [u8; 2048] = [0u8; 2048]
+        let _ = smoking_set_sticks(dir, "2025-12-31", 14, now, mut sb2)
+        let sb3: [u8; 2048] = [0u8; 2048]
+        let _ = smoking_set_sticks(dir, "2026-01-02", 20, now, mut sb3)
+
+        let wb: [u8; 32768] = [0u8; 32768]
+        let wn = smoking_get_week(dir, "2025-12-31", "2026-01-02", mut wb)
+        let w = std.json.decode<PeriodSummary>(from_buf(wb, wn))?
+        assert w.kind == "week"
+        assert w.start_date == "2025-12-29"
+        assert w.end_date == "2026-01-04"
+        assert w.total_sticks == 40
+        assert w.full_packs == 2
+        assert w.elapsed_days == 5
+
+        let mb: [u8; 32768] = [0u8; 32768]
+        let mn = smoking_get_month(dir, 2025, 12, "2026-01-02", mut mb)
+        let m = std.json.decode<PeriodSummary>(from_buf(mb, mn))?
+        assert m.kind == "month"
+        assert m.days.len() == 31
+        assert m.total_sticks == 20
+
+        let hb: [u8; 32768] = [0u8; 32768]
+        let hn = smoking_get_history(dir, "2025-12-31", "2026-01-02", "2026-01-02", mut hb)
+        let list = std.json.decode<Vec<DaySummary>>(from_buf(hb, hn))?
+        assert list.len() == 3
+        assert list[0].sticks == 14
+        assert list[1].sticks == 0
+        assert list[2].sticks == 20
+    }
+}
+
+test "FFI pengaturan tersimpan dan input tidak valid ditolak tanpa merusak data" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("sc_cfg_")?
+        defer td.close()?
+        let dir = td.path()
+
+        let b0: [u8; 4096] = [0u8; 4096]
+        let n0 = smoking_get_settings(dir, mut b0)
+        let cfg0 = std.json.decode<Settings>(from_buf(b0, n0))?
+        assert cfg0.pack_size == 20
+
+        let payload = "{\"pack_size\":16,\"daily_limit_sticks\":8,\"warn_percent\":75,\"reminder_enabled\":true,\"reminder_times\":[\"20:00\",\"08:00\",\"08:00\"],\"price_per_pack\":35000}"
+        let b1: [u8; 4096] = [0u8; 4096]
+        let n1 = smoking_update_settings(dir, payload, mut b1)
+        let cfg1 = std.json.decode<Settings>(from_buf(b1, n1))?
+        assert cfg1.pack_size == 16
+        assert cfg1.daily_limit_sticks == 8
+        assert cfg1.reminder_enabled
+        assert cfg1.reminder_times.len() == 2
+        assert cfg1.reminder_times[0] == "08:00"
+
+        // Limit 8 tercapai setelah 8 batang -> exceeded.
+        let b2: [u8; 4096] = [0u8; 4096]
+        let n2 = smoking_add_sticks(dir, "2026-01-01", 8, 1767225600, mut b2)
+        let d = decode_day(from_buf(b2, n2))
+        assert d.sticks == 8
+        assert d.status == "exceeded"
+        assert d.pack_size == 16
+
+        // Update settings invalid (pack_size 0 / jam salah) -> {"error": ...}, pengaturan lama tetap utuh.
+        let b3: [u8; 4096] = [0u8; 4096]
+        let n3 = smoking_update_settings(dir, "{\"pack_size\":0}", mut b3)
+        let bad = from_buf(b3, n3)
+        assert bad.contains("\"error\"")
+        let b4: [u8; 4096] = [0u8; 4096]
+        let n4 = smoking_update_settings(dir, "{\"reminder_times\":[\"25:00\"]}", mut b4)
+        let bad2 = from_buf(b4, n4)
+        assert bad2.contains("\"error\"")
+
+        let b5: [u8; 4096] = [0u8; 4096]
+        let n5 = smoking_get_settings(dir, mut b5)
+        let still = std.json.decode<Settings>(from_buf(b5, n5))?
+        assert still.pack_size == 16
+        assert still.daily_limit_sticks == 8
+    }
+}
+
+test "FFI error untuk input salah dan file korup tidak ditimpa diam-diam" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("sc_err_")?
+        defer td.close()?
+        let dir = td.path()
+
+        let b1: [u8; 2048] = [0u8; 2048]
+        let n1 = smoking_get_day("", "2026-01-01", 0, 0, mut b1)
+        assert from_buf(b1, n1).contains("\"error\"")
+
+        let b2: [u8; 2048] = [0u8; 2048]
+        let n2 = smoking_add_sticks(dir, "01-01-2026", 1, 0, mut b2)
+        assert from_buf(b2, n2).contains("\"error\"")
+
+        let b3: [u8; 2048] = [0u8; 2048]
+        let n3 = smoking_get_month(dir, 2026, 13, "2026-01-01", mut b3)
+        assert from_buf(b3, n3).contains("\"error\"")
+
+        let b4: [u8; 2048] = [0u8; 2048]
+        let n4 = smoking_get_history(dir, "2026-02-02", "2026-02-01", "2026-02-02", mut b4)
+        assert from_buf(b4, n4).contains("\"error\"")
+
+        // Tulis file rusak langsung ke disk, pastikan tidak ditimpa oleh get/add yang gagal baca.
+        std.sys.Fs.write_atomic(data_file_path(dir), "INI BUKAN JSON")?
+        let b5: [u8; 2048] = [0u8; 2048]
+        let n5 = smoking_get_today(dir, 1767225600, 0, mut b5)
+        assert from_buf(b5, n5).contains("\"error\"")
+        let b6: [u8; 2048] = [0u8; 2048]
+        let n6 = smoking_add_sticks(dir, "2026-01-01", 1, 1767225600, mut b6)
+        assert from_buf(b6, n6).contains("\"error\"")
+        assert std.sys.Fs.read_text(data_file_path(dir))? == "INI BUKAN JSON"
+    }
+}
+
+test "FFI profil onboarding: default, simpan, validasi, dan persist" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("sc_profile_")?
+        defer td.close()?
+        let dir = td.path()
+
+        let b0: [u8; 8192] = [0u8; 8192]
+        let n0 = smoking_get_profile(dir, mut b0)
+        let p0 = std.json.decode<UserProfile>(from_buf(b0, n0))?
+        assert p0.onboarding_completed == false
+        assert p0.goal == "monitor"
+        assert p0.daily_cigarettes_estimate == 0
+        assert p0.smoking_trigger == ""
+
+        let incoming = UserProfile {
+            onboarding_completed: true,
+            completed_unix_sec: 1767225600,
+            goal: "quit",
+            daily_cigarettes_estimate: 12,
+            smoking_trigger: "setelah_makan",
+            wants_reminder_support: true,
+            motivation: "ingin sehat"
+        }
+        let js = std.json.encode(incoming)
+        let b1: [u8; 8192] = [0u8; 8192]
+        let n1 = smoking_update_profile(dir, js, mut b1)
+        let saved = std.json.decode<UserProfile>(from_buf(b1, n1))?
+        assert saved.onboarding_completed == true
+        assert saved.goal == "quit"
+        assert saved.daily_cigarettes_estimate == 12
+        assert saved.smoking_trigger == "setelah_makan"
+        assert saved.wants_reminder_support == true
+        assert saved.motivation == "ingin sehat"
+        assert n1 < 2048
+
+        // persist lintas pemanggilan
+        let b2: [u8; 8192] = [0u8; 8192]
+        let n2 = smoking_get_profile(dir, mut b2)
+        let again = std.json.decode<UserProfile>(from_buf(b2, n2))?
+        assert again.goal == "quit"
+        assert again.onboarding_completed == true
+
+        // update settings tidak boleh menghapus profile
+        let cfg = Settings { pack_size: 16, daily_limit_sticks: 5, warn_percent: 80, reminder_enabled: true, reminder_times: ["08:00"], price_per_pack: 0 }
+        let cjs = std.json.encode(cfg)
+        let b3: [u8; 8192] = [0u8; 8192]
+        let _ = smoking_update_settings(dir, cjs, mut b3)
+        let b4: [u8; 8192] = [0u8; 8192]
+        let n4 = smoking_get_profile(dir, mut b4)
+        let after = std.json.decode<UserProfile>(from_buf(b4, n4))?
+        assert after.goal == "quit"
+        assert after.onboarding_completed == true
+
+        // validasi: goal salah
+        let bad = UserProfile { goal: "ngawur" }
+        let b5: [u8; 8192] = [0u8; 8192]
+        let n5 = smoking_update_profile(dir, std.json.encode(bad), mut b5)
+        let err = from_buf(b5, n5)
+        assert err.contains("\"error\"")
+        assert err.contains("goal")
+    }
+}

@@ -1,0 +1,390 @@
+namespace smoking_count
+
+pub const MAX_DAILY_STICKS: u64 = 1000000
+pub const MAX_DAILY_CIGARETTES_ESTIMATE: u64 = 200
+pub const MAX_MOTIVATION_LEN: u64 = 280
+
+priv fn sorted_unique_times(times: Vec<str>) -> Vec<str> {
+    let copy = times.clone()
+    copy.sort_by { (a: str, b: str) -> std.Ordering =>
+        if a < b { .Less } else if a > b { .Greater } else { .Equal }
+    }
+    let out = Vec.new<str>()
+    for t in move copy {
+        if out.is_empty() || out[out.len() - 1] != t {
+            out.push(t)
+        }
+    }
+    out
+}
+
+/// Mengembalikan `""` bila pengaturan valid, atau pesan kesalahan berbahasa Indonesia bila tidak valid.
+pub fn settings_error(s: Settings) -> str {
+    if s.pack_size < 1 || s.pack_size > 1000 {
+        return "pack_size harus antara 1 sampai 1000 batang per bungkus"
+    }
+    if s.daily_limit_sticks > 100000 {
+        return "daily_limit_sticks maksimal 100000"
+    }
+    if s.warn_percent < 1 || s.warn_percent > 100 {
+        return "warn_percent harus antara 1 sampai 100"
+    }
+    if s.price_per_pack > 100000000 {
+        return "price_per_pack maksimal 100000000"
+    }
+    if s.reminder_times.len() > 24 {
+        return "reminder_times maksimal 24 jadwal per hari"
+    }
+    for t in s.reminder_times {
+        if !valid_hhmm(t) {
+            return "setiap reminder_times harus berformat HH:MM (00:00 sampai 23:59)"
+        }
+    }
+    ""
+}
+
+/// Menormalkan pengaturan (merapikan `reminder_times` agar unik & terurut, meng-clamp nilai ke rentang aman).
+pub fn normalized_settings(s: Settings) -> Settings {
+    let pack = if s.pack_size >= 1 && s.pack_size <= 1000 { s.pack_size } else { 20 }
+    let warn = if s.warn_percent >= 1 && s.warn_percent <= 100 { s.warn_percent } else { 80 }
+    let limit = if s.daily_limit_sticks <= 100000 { s.daily_limit_sticks } else { 100000 }
+    let price = if s.price_per_pack <= 100000000 { s.price_per_pack } else { 100000000 }
+    Settings {
+        pack_size: pack,
+        daily_limit_sticks: limit,
+        warn_percent: warn,
+        reminder_enabled: s.reminder_enabled,
+        reminder_times: sorted_unique_times(s.reminder_times),
+        price_per_pack: price
+    }
+}
+
+fn is_valid_goal(g: str) -> bool {
+    g == "quit" || g == "reduce" || g == "monitor"
+}
+
+fn is_valid_trigger(t: str) -> bool {
+    t == "" || t == "pagi" || t == "setelah_makan" || t == "saat_stres" || t == "sosial" || t == "malam" || t == "lainnya"
+}
+
+fn is_ascii_lower_letter(b: u8) -> bool { b >= 97 && b <= 122 }
+fn is_ascii_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+
+/// Menerima kode bahasa BCP-47 sederhana (mis. "id", "en", "pt-BR", "zh-Hans") huruf kecil/angka/tanda minus.
+/// Ini membuat penyimpanan siap untuk semua bahasa; pesan bawaan core punya terjemahan untuk bahasa utama,
+/// dan fallback ke "en" (atau "id" untuk default lama).
+pub fn is_valid_language(lang: str) -> bool {
+    let n = lang.len()
+    if n < 2 || n > 16 { return false }
+    let i: u64 = 0
+    let seg_len: u64 = 0
+    let has_letter = false
+    while i < n {
+        let b = lang.byte(i)
+        if b == 45 { // '-'
+            if seg_len == 0 || i + 1 == n { return false }
+            seg_len = 0
+        } else if is_ascii_lower_letter(b) {
+            has_letter = true
+            seg_len += 1
+            if seg_len > 8 { return false }
+        } else if is_ascii_digit(b) {
+            seg_len += 1
+            if seg_len > 8 { return false }
+        } else {
+            return false
+        }
+        i += 1
+    }
+    has_letter
+}
+
+fn normalize_lang_tag(lang: str) -> str {
+    let t = std.text.lower(lang.trim())
+    if is_valid_language(t) { t } else { "id" }
+}
+
+fn lang_base(lang: str) -> str {
+    let n = lang.len()
+    let i: u64 = 0
+    while i < n {
+        if lang.byte(i) == 45 {
+            let bs = std.bytes.of_str(lang)
+            return std.text.from_utf8_slice(bs.view_of()[0..i]) ?? lang.clone()
+        }
+        i += 1
+    }
+    lang.clone()
+}
+
+fn trimmed_short(s: str, max_len: u64) -> str {
+    let t = s.trim()
+    if t.len() <= max_len { return t }
+    // Potong aman di batas byte (validasi sudah menolak > max_len; ini hanya pengaman normalisasi).
+    let bytes = Vec.new<u8>()
+    let n = t.len()
+    let i: u64 = 0
+    while i < n && i < max_len {
+        bytes.push(t.byte(i))
+        i += 1
+    }
+    std.text.from_utf8_slice(bytes.view_of()) ?? t
+}
+
+pub fn profile_error(p: UserProfile) -> str {
+    if !is_valid_goal(p.goal) {
+        return "goal harus salah satu dari: quit, reduce, monitor"
+    }
+    if !is_valid_trigger(p.smoking_trigger) {
+        return "smoking_trigger harus salah satu dari: pagi, setelah_makan, saat_stres, sosial, malam, lainnya (atau kosong)"
+    }
+    if p.daily_cigarettes_estimate > MAX_DAILY_CIGARETTES_ESTIMATE {
+        return "daily_cigarettes_estimate maksimal 200"
+    }
+    if p.motivation.len() > MAX_MOTIVATION_LEN {
+        return "motivation maksimal 280 karakter"
+    }
+    let lang = std.text.lower(p.language.trim())
+    if !is_valid_language(lang) {
+        return "language tidak valid (contoh: id, en, pt-br)"
+    }
+    ""
+}
+
+/// Menormalkan profil onboarding (menjaga nilai tetap aman dan terbaca oleh versi klien lama/baru).
+pub fn normalized_profile(p: UserProfile) -> UserProfile {
+    let goal = if is_valid_goal(p.goal) { p.goal.clone() } else { "monitor" }
+    let trigger = if is_valid_trigger(p.smoking_trigger) { p.smoking_trigger.clone() } else { "" }
+    let est = if p.daily_cigarettes_estimate <= MAX_DAILY_CIGARETTES_ESTIMATE { p.daily_cigarettes_estimate } else { MAX_DAILY_CIGARETTES_ESTIMATE }
+    UserProfile {
+        onboarding_completed: p.onboarding_completed,
+        completed_unix_sec: p.completed_unix_sec,
+        goal,
+        daily_cigarettes_estimate: est,
+        smoking_trigger: trigger,
+        wants_reminder_support: p.wants_reminder_support,
+        motivation: trimmed_short(p.motivation, MAX_MOTIVATION_LEN),
+        language: normalize_lang_tag(p.language)
+    }
+}
+
+pub fn normalize_store(mut s: Store) {
+    s.settings = normalized_settings(s.settings)
+    s.profile = normalized_profile(s.profile)
+    s.records.sort_by { (a: DayRecord, b: DayRecord) -> std.Ordering =>
+        if a.date < b.date { .Less } else if a.date > b.date { .Greater } else { .Equal }
+    }
+}
+
+/// Mengembalikan `(sticks, updated_unix_sec, ditemukan)`.
+pub fn lookup_day(s: Store, date: str) -> (u64, i64, bool) {
+    for r in s.records {
+        if r.date == date {
+            return (r.sticks, r.updated_unix_sec, true)
+        }
+    }
+    (0, 0, false)
+}
+
+priv fn civil_day_of(date_s: str) -> i64 {
+    try {
+        std.time.days_from_civil(std.time.parse_date(date_s)?)
+    } catch {
+        std.Malformed { .. } => -1
+    }
+}
+
+/// Jumlah hari bebas rokok (`sticks == 0`) berturut-turut dihitung mundur sampai `min(end_date, today)`.
+/// Hari tanpa catatan dianggap 0 batang, dibatasi mulai dari catatan paling awal yang ada di penyimpanan.
+pub fn clean_streak_up_to(s: Store, end_date: str, today: str) -> u64 {
+    if s.records.is_empty() || !valid_date(end_date) || !valid_date(today) { return 0 }
+    let stop = if end_date < today { end_date } else { today }
+    let stop_n = civil_day_of(stop)
+    if stop_n < 0 { return 0 }
+
+    let earliest_n: i64 = stop_n
+    let has_earliest: bool = false
+    let last_smoke: Option<i64> = .None
+    for r in s.records {
+        if r.date <= stop && valid_date(r.date) {
+            let n = civil_day_of(r.date)
+            if n >= 0 {
+                if !has_earliest || n < earliest_n {
+                    earliest_n = n
+                    has_earliest = true
+                }
+            }
+        }
+        if r.sticks > 0 && r.date <= stop {
+            let n = civil_day_of(r.date)
+            if n >= 0 {
+                if last_smoke is .Some(prev) {
+                    if n > prev { last_smoke = .Some(n) }
+                } else {
+                    last_smoke = .Some(n)
+                }
+            }
+        }
+    }
+
+    if last_smoke is .Some(ls) {
+        if stop_n <= ls { return 0 }
+        return (stop_n - ls).to_u64()
+    }
+    if !has_earliest || stop_n < earliest_n { return 0 }
+    (stop_n - earliest_n + 1).to_u64()
+}
+
+pub fn cap_sticks(v: u64) -> u64 {
+    if v > MAX_DAILY_STICKS { MAX_DAILY_STICKS } else { v }
+}
+
+/// Menambah `delta` ke jumlah batang saat ini (bisa negatif untuk undo), hasil dijaga tetap `0..MAX_DAILY_STICKS`.
+pub fn apply_delta(current: u64, delta: i64) -> u64 {
+    if delta >= 0 {
+        return cap_sticks(current + delta.to_u64())
+    }
+    if delta <= -1000000000 { return 0 }
+    let sub = (-delta).to_u64()
+    if sub >= current { 0 } else { current - sub }
+}
+
+pub fn day_status_and_message(sticks: u64, cfg: Settings) -> (str, str) {
+    let limit = cfg.daily_limit_sticks
+    let pct: u64 = if limit == 0 { 100 } else { sticks * 100 / limit }
+    let rem: u64 = if limit > sticks { limit - sticks } else { 0 }
+    let status = if sticks == 0 { "clean" }
+        else if limit == 0 || sticks >= limit { "exceeded" }
+        else if pct >= cfg.warn_percent { "warning" }
+        else { "ok" }
+    let msg = day_message("id", status, sticks, limit, pct, rem)
+    (status, msg)
+}
+
+pub fn make_day_summary(s: Store, date: str, today: str) -> DaySummary {
+    let cfg = normalized_settings(s.settings)
+    let lang = normalized_profile(s.profile).language
+    let (sticks, updated, found) = lookup_day(s, date)
+    let pack = cfg.pack_size
+    let limit = cfg.daily_limit_sticks
+    let (status, _) = day_status_and_message(sticks, cfg)
+    let pct: u64 = if limit == 0 { if sticks == 0 { 0 } else { 100 } } else { sticks * 100 / limit }
+    let rem_u: u64 = if limit > sticks { limit - sticks } else { 0 }
+    let msg = day_message(lang, status, sticks, limit, pct, rem_u)
+    DaySummary {
+        date: date.clone(),
+        sticks,
+        pack_size: pack,
+        full_packs: sticks / pack,
+        packs_x100: sticks * 100 / pack,
+        remaining_in_pack: sticks % pack,
+        status,
+        limit_sticks: limit,
+        percent_of_limit: pct,
+        remaining_to_limit: limit.to_i64() - sticks.to_i64(),
+        clean_streak: clean_streak_up_to(s, date, today),
+        spent: sticks * cfg.price_per_pack / pack,
+        message: msg,
+        recorded: found,
+        updated_unix_sec: updated
+    }
+}
+
+/// Menambah atau memperbarui catatan satu tanggal di `s` (in-place).
+pub fn put_day(mut s: Store, date: str, sticks: u64, now_unix_sec: i64) {
+    let val = cap_sticks(sticks)
+    let n = s.records.len()
+    let i: u64 = 0
+    while i < n {
+        if s.records[i].date == date {
+            s.records[i].sticks = val
+            s.records[i].updated_unix_sec = now_unix_sec
+            return
+        }
+        i += 1
+    }
+    s.records.push(DayRecord { date: date.clone(), sticks: val, updated_unix_sec: now_unix_sec })
+}
+
+fn make_period(kind: str, start: str, end: str, dim: u64, dates: Vec<str>, s: Store, today: str) -> PeriodSummary {
+    let cfg = normalized_settings(s.settings)
+    let day_list = Vec.new<DaySummary>()
+    let total_sticks: u64 = 0
+    let total_spent: u64 = 0
+    let elapsed_days: u64 = 0
+    let days_smoked: u64 = 0
+    let clean_days: u64 = 0
+    let exceeded_days: u64 = 0
+    let recorded_days: u64 = 0
+    for d_str in dates {
+        let ds = make_day_summary(s, d_str, today)
+        if d_str <= today {
+            elapsed_days += 1
+            total_sticks += ds.sticks
+            total_spent += ds.spent
+            if ds.recorded { recorded_days += 1 }
+            if ds.sticks == 0 { clean_days += 1 } else { days_smoked += 1 }
+            if ds.status == "exceeded" { exceeded_days += 1 }
+        }
+        day_list.push(ds)
+    }
+    let pack = cfg.pack_size
+    let avg_x100 = if elapsed_days > 0 { total_sticks * 100 / elapsed_days } else { 0 }
+    PeriodSummary {
+        kind: kind.clone(),
+        start_date: start.clone(),
+        end_date: end.clone(),
+        days_in_period: dim,
+        elapsed_days,
+        total_sticks,
+        full_packs: total_sticks / pack,
+        packs_x100: total_sticks * 100 / pack,
+        avg_sticks_x100: avg_x100,
+        days_smoked,
+        clean_days,
+        exceeded_days,
+        recorded_days,
+        total_spent,
+        days: day_list
+    }
+}
+
+/// Ringkasan minggu (Senin-Minggu) yang memuat `anchor_date`.
+pub fn make_week_summary(s: Store, anchor_date: str, today: str) -> PeriodSummary fails { std.Malformed } {
+    let start = week_start_monday(anchor_date)?
+    let end = shift_days(start, 6)?
+    let dates = Vec.new<str>()
+    for i in 0..7 {
+        dates.push(shift_days(start, i.to_i64())?)
+    }
+    make_period("week", start, end, 7, dates, s, today)
+}
+
+/// Ringkasan satu bulan kalender (`year` 1..9999, `month` 1..12).
+pub fn make_month_summary(s: Store, year: u64, month: u64, today: str) -> PeriodSummary fails { std.Malformed } {
+    let .Some((start, dim)) = month_start_and_len(year, month) else {
+        fail std.Malformed { at: 0 }
+    }
+    let end = shift_days(start, dim.to_i64() - 1)?
+    let dates = Vec.new<str>()
+    for i in 0..dim {
+        dates.push(shift_days(start, i.to_i64())?)
+    }
+    make_period("month", start, end, dim, dates, s, today)
+}
+
+/// Daftar `DaySummary` untuk rentang `from_date` sampai `to_date` inklusif (urut naik).
+/// Dibatasi maksimal `max_days` hari agar permintaan rentang ekstrem tidak menghasilkan data tanpa batas.
+pub fn make_history(s: Store, from_date: str, to_date: str, today: str, max_days: u64) -> Vec<DaySummary> fails { std.Malformed } {
+    if !valid_date(from_date) || !valid_date(to_date) || from_date > to_date {
+        fail std.Malformed { at: 0 }
+    }
+    let out = Vec.new<DaySummary>()
+    let cur: str = from_date.clone()
+    for _ in 0..max_days {
+        if cur > to_date { break }
+        out.push(make_day_summary(s, cur, today))
+        cur = shift_days(cur, 1)?
+    }
+    out
+}

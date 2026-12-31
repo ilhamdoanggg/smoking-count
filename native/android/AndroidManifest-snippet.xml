@@ -1,0 +1,23 @@
+<!-- Potongan manifest untuk pengingat lokal Android.
+     Salin isi <uses-permission> ke <manifest> dan <receiver> ke <application> pada AndroidManifest.xml aplikasi Anda. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Untuk notifikasi lokal di Android 13+ (API 33+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Untuk menjadwalkan ulang pengingat setelah HP restart -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application>
+        <receiver
+            android:name="com.smokingcount.core.SmokingReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name="com.smokingcount.core.SmokingBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

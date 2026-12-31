@@ -1,0 +1,111 @@
+namespace smoking_count
+
+/// Pesan status harian terlokalisasi. `lang` adalah kode BCP-47 sederhana (mis. "id", "en", "pt-br").
+/// Terjemahan bawaan untuk bahasa utama; bahasa lain fallback ke Inggris.
+pub fn day_message(lang: str, status: str, sticks: u64, limit: u64, pct: u64, rem: u64) -> str {
+    let base = lang_base(normalize_lang_tag(lang))
+    if base == "id" {
+        if status == "clean" { return "0 batang - hari bebas rokok! Pertahankan untuk berhenti." }
+        if limit == 0 { return "Target berhenti adalah 0 batang, tetapi sudah $sticks batang. Hentikan sekarang, jangan tambah lagi." }
+        if status == "exceeded" { return "Batas harian $limit batang sudah tercapai/terlampaui (tercatat $sticks batang). Pengingat berhenti: tutup hari ini tanpa rokok lagi." }
+        if status == "warning" { return "Peringatan mendekati batas: $sticks dari $limit batang ($pct%). Sisa $rem batang lagi sebelum batas - kurangi dan ingat komitmen berhenti." }
+        return "Tercatat $sticks batang dari batas $limit. Masih sisa $rem batang sebelum batas - tetap ingat target berhenti."
+    }
+    if base == "es" {
+        if status == "clean" { return "0 cigarrillos: ¡día sin fumar! Sigue así para dejarlo." }
+        if limit == 0 { return "La meta es 0 cigarrillos, pero ya llevas $sticks. Detente ahora, no fumes más." }
+        if status == "exceeded" { return "Alcanzaste o superaste el límite diario de $limit cigarrillos (registrados $sticks). Recordatorio: no fumes más hoy." }
+        if status == "warning" { return "Advertencia: te acercas al límite: $sticks de $limit cigarrillos ($pct%). Quedan $rem antes del límite: reduce y recuerda tu meta." }
+        return "Registrados $sticks de $limit cigarrillos. Quedan $rem antes del límite: mantén tu meta de dejar de fumar."
+    }
+    if base == "fr" {
+        if status == "clean" { return "0 cigarette - journée sans tabac ! Continuez pour arrêter." }
+        if limit == 0 { return "L'objectif est de 0 cigarette, mais vous en avez déjà $sticks. Arrêtez maintenant, n'en fumez plus." }
+        if status == "exceeded" { return "La limite quotidienne de $limit cigarettes est atteinte/dépassée ($sticks enregistrées). Rappel : n'en fumez plus aujourd'hui." }
+        if status == "warning" { return "Avertissement : vous approchez de la limite : $sticks sur $limit cigarettes ($pct%). Il en reste $rem avant la limite - réduisez et gardez votre objectif." }
+        return "$sticks cigarettes sur une limite de $limit. Il en reste $rem avant la limite - gardez votre objectif d'arrêt."
+    }
+    if base == "de" {
+        if status == "clean" { return "0 Zigaretten - rauchfreier Tag! Bleib dran, um aufzuhören." }
+        if limit == 0 { return "Das Ziel ist 0 Zigaretten, aber du hast schon $sticks. Hör jetzt auf, rauche nicht mehr." }
+        if status == "exceeded" { return "Tageslimit von $limit Zigaretten erreicht/überschritten ($sticks erfasst). Erinnerung: heute nicht mehr rauchen." }
+        if status == "warning" { return "Warnung: Du näherst dich dem Limit: $sticks von $limit Zigaretten ($pct%). Noch $rem bis zum Limit - reduziere und bleib bei deinem Ziel." }
+        return "$sticks von $limit Zigaretten erfasst. Noch $rem bis zum Limit - bleib bei deinem Ziel aufzuhören."
+    }
+    if base == "pt" {
+        if status == "clean" { return "0 cigarros - dia sem fumar! Continue firme para parar." }
+        if limit == 0 { return "A meta é 0 cigarros, mas você já fumou $sticks. Pare agora, não fume mais." }
+        if status == "exceeded" { return "Limite diário de $limit cigarros atingido/ultrapassado ($sticks registados). Lembrete: não fume mais hoje." }
+        if status == "warning" { return "Aviso: perto do limite: $sticks de $limit cigarros ($pct%). Restam $rem antes do limite - reduza e lembre-se da meta." }
+        return "Registados $sticks de $limit cigarros. Restam $rem antes do limite - mantenha o objetivo de parar."
+    }
+    if base == "ru" {
+        if status == "clean" { return "0 сигарет — день без курения! Продолжайте, чтобы бросить." }
+        if limit == 0 { return "Цель — 0 сигарет, но уже выкурено $sticks. Остановитесь сейчас, больше не курите." }
+        if status == "exceeded" { return "Дневной лимит $limit сигарет достигнут/превышен (записано $sticks). Напоминание: сегодня больше не курите." }
+        if status == "warning" { return "Предупреждение: вы близки к лимиту: $sticks из $limit сигарет ($pct%). Осталось $rem до лимита — сократите и помните о цели." }
+        return "Записано $sticks из $limit сигарет. Осталось $rem до лимита — держитесь цели бросить курить."
+    }
+    if base == "ar" {
+        if status == "clean" { return "0 سجائر - يوم بلا تدخين! استمر في طريق الإقلاع." }
+        if limit == 0 { return "الهدف هو 0 سجائر، لكنك دخنت $sticks بالفعل. توقف الآن ولا تدخن المزيد." }
+        if status == "exceeded" { return "تم بلوغ/تجاوز الحد اليومي وهو $limit سجائر (المسجل $sticks). تذكير: لا تدخن أكثر اليوم." }
+        if status == "warning" { return "تحذير: أنت تقترب من الحد: $sticks من $limit سجائر ($pct%). تبقى $rem قبل الحد - قلّل وتذكّر هدف الإقلاع." }
+        return "تم تسجيل $sticks من أصل $limit سجائر. تبقى $rem قبل الحد - تمسّك بهدف الإقلاع."
+    }
+    if base == "hi" {
+        if status == "clean" { return "0 सिगरेट - आज धूम्रपान नहीं! छोड़ने के लक्ष्य पर बने रहें।" }
+        if limit == 0 { return "लक्ष्य 0 सिगरेट है, लेकिन आपने $sticks पी ली हैं। अब रुकें, और न पिएँ।" }
+        if status == "exceeded" { return "दैनिक सीमा $limit सिगरेट पूरी/पार हो गई है ($sticks दर्ज)। याद दिलाना: आज और न पिएँ।" }
+        if status == "warning" { return "चेतावनी: आप सीमा के करीब हैं: $limit में से $sticks सिगरेट ($pct%)। सीमा से पहले $rem बाकी - कम करें और लक्ष्य याद रखें।" }
+        return "$limit में से $sticks सिगरेट दर्ज। सीमा से पहले $rem बाकी - छोड़ने के लक्ष्य पर बने रहें।"
+    }
+    if base == "zh" {
+        if status == "clean" { return "0 支烟——今天无烟！继续保持，争取戒烟。" }
+        if limit == 0 { return "目标是 0 支烟，但你已经抽了 $sticks 支。现在停止，不要再抽了。" }
+        if status == "exceeded" { return "已达到/超过每日 $limit 支的上限（已记录 $sticks 支）。提醒：今天不要再抽了。" }
+        if status == "warning" { return "警告：接近上限：$limit 支中已抽 $sticks 支（$pct%）。离上限还剩 $rem 支——减少并记住戒烟目标。" }
+        return "已记录 $limit 支中的 $sticks 支。离上限还剩 $rem 支——坚持戒烟目标。"
+    }
+    if base == "ja" {
+        if status == "clean" { return "0本 — 禁煙デーです！このまま禁煙を続けましょう。" }
+        if limit == 0 { return "目標は0本ですが、すでに$sticks本吸っています。今すぐやめて、もう吸わないでください。" }
+        if status == "exceeded" { return "1日の上限 $limit 本に達した/超えました（記録 $sticks 本）。リマインダー：今日はもう吸わないでください。" }
+        if status == "warning" { return "警告：上限に近づいています：$limit 本中 $sticks 本（$pct%）。上限まであと $rem 本 — 減らして禁煙目標を思い出してください。" }
+        return "$limit 本中 $sticks 本を記録。上限まであと $rem 本 — 禁煙目標を続けましょう。"
+    }
+    if base == "ko" {
+        if status == "clean" { return "0개비 — 금연한 날입니다! 계속 금연을 유지하세요." }
+        if limit == 0 { return "목표는 0개비인데 이미 $sticks개비를 피웠습니다. 지금 멈추고 더 이상 피우지 마세요." }
+        if status == "exceeded" { return "하루 한도 $limit개비에 도달/초과했습니다(기록 $sticks개비). 알림: 오늘은 더 이상 피우지 마세요." }
+        if status == "warning" { return "경고: 한도에 가까워졌습니다: $limit개비 중 $sticks개비($pct%). 한도까지 $rem개비 남음 — 줄이고 금연 목표를 기억하세요." }
+        return "$limit개비 중 $sticks개비 기록. 한도까지 $rem개비 남음 — 금연 목표를 유지하세요."
+    }
+    if base == "tr" {
+        if status == "clean" { return "0 sigara - dumansız gün! Bırakmak için devam et." }
+        if limit == 0 { return "Hedef 0 sigara ama zaten $sticks içtin. Şimdi dur, daha fazla içme." }
+        if status == "exceeded" { return "Günlük $limit sigara sınırına ulaşıldı/aşıldı ($sticks kaydedildi). Hatırlatma: bugün daha fazla içme." }
+        if status == "warning" { return "Uyarı: sınıra yaklaşıyorsun: $limit sigaradan $sticks ($pct%). Sınıra $rem kaldı - azalt ve hedefini hatırla." }
+        return "$limit sigaradan $sticks kaydedildi. Sınıra $rem kaldı - bırakma hedefini sürdür."
+    }
+    if base == "vi" {
+        if status == "clean" { return "0 điếu - ngày không hút thuốc! Hãy tiếp tục để bỏ thuốc." }
+        if limit == 0 { return "Mục tiêu là 0 điếu, nhưng bạn đã hút $sticks điếu. Dừng ngay, đừng hút thêm." }
+        if status == "exceeded" { return "Đã đạt/vượt giới hạn hằng ngày $limit điếu (đã ghi $sticks). Nhắc nhở: hôm nay đừng hút thêm." }
+        if status == "warning" { return "Cảnh báo: bạn sắp chạm giới hạn: $sticks trong $limit điếu ($pct%). Còn $rem điếu trước giới hạn - hãy giảm và nhớ mục tiêu bỏ thuốc." }
+        return "Đã ghi $sticks trong giới hạn $limit điếu. Còn $rem điếu trước giới hạn - tiếp tục mục tiêu bỏ thuốc."
+    }
+    if base == "th" {
+        if status == "clean" { return "0 มวน — วันนี้ไม่สูบบุหรี่! ทำต่อไปเพื่อเลิกบุหรี่" }
+        if limit == 0 { return "เป้าหมายคือ 0 มวน แต่คุณสูบไปแล้ว $sticks มวน หยุดตอนนี้ อย่าสูบเพิ่ม" }
+        if status == "exceeded" { return "ถึง/เกินขีดจำกัดรายวัน $limit มวนแล้ว (บันทึก $sticks มวน) เตือน: วันนี้อย่าสูบอีก" }
+        if status == "warning" { return "คำเตือน: ใกล้ถึงขีดจำกัด: $sticks จาก $limit มวน ($pct%) เหลืออีก $rem มวนก่อนถึงขีดจำกัด — ลดลงและจำเป้าหมายเลิกบุหรี่ไว้" }
+        return "บันทึก $sticks จากขีดจำกัด $limit มวน เหลืออีก $rem มวนก่อนถึงขีดจำกัด — รักษาเป้าหมายเลิกบุหรี่"
+    }
+    // Fallback: English (covers all other languages)
+    if status == "clean" { return "0 cigarettes - smoke-free day! Keep going to quit." }
+    if limit == 0 { return "Your goal is 0 cigarettes, but you've already had $sticks. Stop now, don't smoke more." }
+    if status == "exceeded" { return "Daily limit of $limit cigarettes reached/exceeded ($sticks recorded). Reminder: do not smoke more today." }
+    if status == "warning" { return "Warning: nearing the limit: $sticks of $limit cigarettes ($pct%). $rem left before the limit - cut back and remember your quit goal." }
+    "Recorded $sticks of $limit cigarettes. $rem left before the limit - keep your quit goal in mind."
+}

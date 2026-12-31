@@ -1,0 +1,21 @@
+Package {
+    name: "smoking_count"
+    version: "0.1.0"
+    entry: "smoking_count.main"
+    src: "src"
+    ffi: Ffi {
+        symbols: [
+            "smoking_add_sticks",
+            "smoking_get_day",
+            "smoking_get_history",
+            "smoking_get_month",
+            "smoking_get_profile",
+            "smoking_get_settings",
+            "smoking_get_today",
+            "smoking_get_week",
+            "smoking_set_sticks",
+            "smoking_update_profile",
+            "smoking_update_settings"
+        ]
+    }
+}

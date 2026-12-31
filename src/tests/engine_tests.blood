@@ -1,0 +1,162 @@
+namespace smoking_count
+
+test "validasi tanggal dan jam" {
+    assert valid_date("2026-12-31")
+    assert valid_date("2024-02-29")
+    assert !valid_date("2026-02-29")
+    assert !valid_date("2026-13-01")
+    assert !valid_date("2026-1-01")
+    assert !valid_date("31-12-2026")
+    assert !valid_date("")
+
+    assert valid_hhmm("00:00")
+    assert valid_hhmm("09:05")
+    assert valid_hhmm("23:59")
+    assert !valid_hhmm("24:00")
+    assert !valid_hhmm("12:60")
+    assert !valid_hhmm("9:00")
+    assert !valid_hhmm("12-30")
+    assert !valid_hhmm("ab:cd")
+}
+
+test "konversi tanggal dari unix dengan offset zona waktu" {
+    // 2025-12-31T23:00:00Z = 1767222000
+    let sec: i64 = 1767222000
+    assert date_from_unix(sec, 0) == "2025-12-31"
+    assert date_from_unix(sec, 420) == "2026-01-01" // WIB UTC+7 -> 2026-01-01 06:00
+    assert date_from_unix(sec, -300) == "2025-12-31" // UTC-5 -> 2025-12-31 18:00
+    assert date_from_unix(1767225600, -120) == "2025-12-31" // 2026-01-01T00:00Z dengan UTC-2 masih 31 Des
+}
+
+test "geser hari, awal minggu Senin, dan panjang bulan" {
+    assert shift_days("2026-12-31", 1)? == "2027-01-01"
+    assert shift_days("2024-03-01", -1)? == "2024-02-29"
+    assert week_start_monday("2026-12-31")? == "2026-12-28" // Kamis -> Senin 28 Des
+    assert week_start_monday("2026-12-27")? == "2026-12-21" // Minggu -> Senin 21 Des
+    assert week_start_monday("2026-12-28")? == "2026-12-28" // Senin tetap
+
+    let .Some((s1, n1)) = month_start_and_len(2024, 2) else { assert false }
+    assert s1 == "2024-02-01" && n1 == 29
+    let .Some((s2, n2)) = month_start_and_len(2026, 2) else { assert false }
+    assert s2 == "2026-02-01" && n2 == 28
+    assert month_start_and_len(2026, 0) is .None
+    assert month_start_and_len(2026, 13) is .None
+}
+
+test "pengaturan validasi dan normalisasi jadwal pengingat" {
+    assert settings_error(Settings {}) == ""
+    assert !settings_error(Settings { pack_size: 0 }).is_empty()
+    assert !settings_error(Settings { pack_size: 2000 }).is_empty()
+    assert !settings_error(Settings { warn_percent: 0 }).is_empty()
+    assert !settings_error(Settings { warn_percent: 101 }).is_empty()
+    assert !settings_error(Settings { reminder_times: ["09.00"] }).is_empty()
+    assert !settings_error(Settings { reminder_times: ["24:00"] }).is_empty()
+
+    let cfg = normalized_settings(Settings { reminder_times: ["20:00", "08:00", "20:00"] })
+    assert cfg.reminder_times.len() == 2
+    assert cfg.reminder_times[0] == "08:00"
+    assert cfg.reminder_times[1] == "20:00"
+}
+
+test "delta batang, satuan bungkus, dan koreksi manual" {
+    assert apply_delta(0, -1) == 0
+    assert apply_delta(5, -10) == 0
+    assert apply_delta(5, -2) == 3
+    assert apply_delta(19, 1) == 20
+    assert apply_delta(10, 9223372036854775807) == MAX_DAILY_STICKS
+
+    let s = Store {
+        settings: Settings { pack_size: 20, daily_limit_sticks: 100, price_per_pack: 40000 },
+        records: [DayRecord { date: "2026-12-31", sticks: 45, updated_unix_sec: 123 }]
+    }
+    let d = make_day_summary(s, "2026-12-31", "2026-12-31")
+    assert d.sticks == 45
+    assert d.full_packs == 2
+    assert d.remaining_in_pack == 5
+    assert d.packs_x100 == 225
+    assert d.spent == 90000 // 2,25 bungkus * 40000
+    assert d.recorded
+    assert d.updated_unix_sec == 123
+}
+
+test "status pengingat batas dan target berhenti" {
+    let cfg = Settings { pack_size: 20, daily_limit_sticks: 10, warn_percent: 80 }
+    assert day_status_and_message(0, cfg).0 == "clean"
+    assert day_status_and_message(7, cfg).0 == "ok"
+    assert day_status_and_message(8, cfg).0 == "warning"
+    assert day_status_and_message(10, cfg).0 == "exceeded"
+    assert day_status_and_message(12, cfg).0 == "exceeded"
+
+    let zero_goal = Settings { pack_size: 20, daily_limit_sticks: 0 }
+    assert day_status_and_message(0, zero_goal).0 == "clean"
+    assert day_status_and_message(1, zero_goal).0 == "exceeded"
+
+    let s = Store {
+        settings: Settings { pack_size: 20, daily_limit_sticks: 10 },
+        records: [DayRecord { date: "2026-12-31", sticks: 12, updated_unix_sec: 1 }]
+    }
+    let over = make_day_summary(s, "2026-12-31", "2026-12-31")
+    assert over.remaining_to_limit == -2
+    assert over.percent_of_limit == 120
+    assert over.message.contains("berhenti") || over.message.contains("Pengingat")
+}
+
+test "clean streak hari bebas rokok berturut-turut" {
+    let empty = Store {}
+    assert clean_streak_up_to(empty, "2026-12-31", "2026-12-31") == 0
+
+    // Merokok Senin 28 Des (5 batang), lalu tidak merokok Selasa 29, Rabu 30, Kamis 31.
+    let s1 = Store { records: [DayRecord { date: "2026-12-28", sticks: 5, updated_unix_sec: 1 }] }
+    assert clean_streak_up_to(s1, "2026-12-31", "2026-12-31") == 3
+
+    // Rabu 30 Des merokok lagi 1 batang -> streak pada 31 Des tinggal 1 hari.
+    let mut_s2 = Store {}
+    put_day(mut mut_s2, "2026-12-28", 5, 1)
+    put_day(mut mut_s2, "2026-12-30", 1, 2)
+    assert clean_streak_up_to(mut_s2, "2026-12-31", "2026-12-31") == 1
+}
+
+test "ringkasan minggu lintas tahun dan statistik hari berjalan" {
+    let s = Store {}
+    put_day(mut s, "2026-12-28", 5, 1)
+    put_day(mut s, "2026-12-30", 25, 2)
+    put_day(mut s, "2026-12-31", 10, 3)
+    put_day(mut s, "2027-01-02", 50, 4) // tanggal masa depan relatif terhadap today 2026-12-31
+
+    let w = make_week_summary(s, "2026-12-31", "2026-12-31")?
+    assert w.kind == "week"
+    assert w.start_date == "2026-12-28"
+    assert w.end_date == "2027-01-03"
+    assert w.days.len() == 7
+    assert w.days_in_period == 7
+    assert w.elapsed_days == 4 // Senin-Kamis saja yang sudah berjalan
+    assert w.total_sticks == 40
+    assert w.full_packs == 2
+    assert w.packs_x100 == 200
+    assert w.avg_sticks_x100 == 1000 // 40 / 4 = 10 batang/hari
+    assert w.days_smoked == 3
+    assert w.clean_days == 1 // Selasa 29 Des
+    assert w.days[5].date == "2027-01-02"
+    assert w.days[5].sticks == 50 // tetap tampil di daftar hari untuk grid kalender
+}
+
+test "ringkasan bulan dan riwayat rentang tanggal" {
+    let s = Store {}
+    put_day(mut s, "2024-02-01", 3, 1)
+    put_day(mut s, "2024-02-10", 7, 2)
+    let m = make_month_summary(s, 2024, 2, "2024-02-10")?
+    assert m.kind == "month"
+    assert m.start_date == "2024-02-01"
+    assert m.end_date == "2024-02-29"
+    assert m.days.len() == 29
+    assert m.elapsed_days == 10
+    assert m.total_sticks == 10
+
+    let h = make_history(s, "2024-02-10", "2024-02-12", "2024-02-12", 3660)?
+    assert h.len() == 3
+    assert h[0].date == "2024-02-10" && h[0].sticks == 7
+    assert h[1].date == "2024-02-11" && h[1].sticks == 0
+
+    let bad = try { make_history(s, "2024-02-12", "2024-02-10", "2024-02-12", 3660)? }
+    assert bad.is_err()
+}

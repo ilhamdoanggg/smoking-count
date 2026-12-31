@@ -1,0 +1,41 @@
+# macOS
+.DS_Store
+
+# Blood toolchain/build cache
+.blood/
+
+# Build outputs (generated)
+build/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dylib.dSYM/
+*.dSYM/
+*.xcframework
+/smoking_count
+
+# Swift / Xcode
+DerivedData/
+.swiftpm/
+.build/
+xcuserdata/
+*.xcuserstate
+
+# Android / Gradle / NDK
+.gradle/
+local.properties
+.cxx/
+.externalNativeBuild/
+captures/
+
+# Editor / temp
+*.swp
+*.swo
+*~
